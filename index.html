@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SidelineReel Roster Check</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#14181f; --mute:#5b6472; --line:#e2e5ea;
+    --brand:#0b6b4f; --brand-ink:#fff; --warn:#b45309; --warn-bg:#fef3e2;
+    --ok:#0b6b4f; --ok-bg:#e4f4ee; --bad:#9b1c1c; --bad-bg:#fdecec;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#0f1318; --card:#181e26; --ink:#eef1f5; --mute:#9aa4b2; --line:#2a323d;
+      --brand:#3ecf9b; --brand-ink:#06251a; --warn:#f5b45a; --warn-bg:#33270f;
+      --ok:#3ecf9b; --ok-bg:#10281f; --bad:#ff8e8e; --bad-bg:#341515;}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:16px}
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0}
+  .crumbs{font-size:13px;color:var(--mute)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .stat{border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
+  .stat b{display:block;font-size:26px}
+  .stat span{font-size:12px;color:var(--mute)}
+  .stat.flag{background:var(--warn-bg);border-color:transparent}
+  .stat.flag b{color:var(--warn)}
+  button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 14px}
+  button.primary{background:var(--brand);color:var(--brand-ink);border-color:var(--brand);font-weight:600}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button:focus-visible,select:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-top:8px;flex-wrap:wrap}
+  .tag{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--warn-bg);color:var(--warn);white-space:nowrap}
+  .tag.ok{background:var(--ok-bg);color:var(--ok)}
+  .tag.bad{background:var(--bad-bg);color:var(--bad)}
+  .muted{color:var(--mute);font-size:14px}
+  .clip{border-radius:10px;overflow:hidden;border:1px solid var(--line);margin-bottom:12px}
+  .cands{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+  .cand{text-align:left;padding:12px}
+  .cand.top{border:2px solid var(--brand)}
+  .cand .n{font-size:22px;font-weight:700}
+  .bar{height:6px;background:var(--line);border-radius:4px;margin-top:6px}
+  .bar i{display:block;height:100%;background:var(--brand);border-radius:4px}
+  select{font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);max-width:100%}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .progress{height:8px;background:var(--line);border-radius:6px;margin:8px 0 14px}
+  .progress i{display:block;height:100%;background:var(--brand);border-radius:6px;transition:width .2s}
+  .note{background:var(--ok-bg);color:var(--ok);padding:10px 12px;border-radius:10px;font-size:14px}
+  @media (max-width:520px){.cands{grid-template-columns:1fr}.stats{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>SidelineReel · Roster Check</h1>
+    <div class="crumbs" id="crumbs"></div>
+  </header>
+  <main id="app" aria-live="polite"></main>
+  <p class="muted" style="margin-top:20px">Prototype with sample data. Coach view for Ridgeline U12 Blue, Game vs Eastside, Sat.</p>
+</div>
+
+<script>
+const roster = [
+  {num:1,name:"Liam M."},{num:4,name:"Amara O."},{num:8,name:"Maya R."},
+  {num:11,name:"Noah T."},{num:13,name:"Ella W."},{num:14,name:"Zuri K."},
+  {num:18,name:"Ivy S."},{num:31,name:"Sam P."}
+];
+const byNum = n => roster.find(r=>r.num===n);
+
+const clips = [
+  {id:1,label:"Goal",time:"12:41",cands:[{num:4,conf:52},{num:14,conf:41}],read:"4"},
+  {id:2,label:"Save",time:"20:05",cands:[{num:1,conf:49},{num:11,conf:46}],read:"1"},
+  {id:3,label:"Assist",time:"33:18",cands:[{num:31,conf:55},{num:13,conf:40}],read:"31"},
+  {id:4,label:"Big play",time:"41:52",cands:[{num:8,conf:58},{num:18,conf:38}],read:"8"},
+  {id:5,label:"Goal",time:"55:09",cands:[{num:14,conf:61},{num:4,conf:34}],read:"14"},
+  {id:6,label:"Save",time:"63:30",cands:[{num:11,conf:50},{num:1,conf:44}],read:"11"}
+].map(c=>({...c,status:"pending",assigned:null}));
+
+let view = "queue", cur = 0;
+
+const $ = s => document.querySelector(s);
+const pending = () => clips.filter(c=>c.status==="pending");
+const done = () => clips.length - pending().length;
+
+function crumbs(){
+  const names={queue:"1 Queue",review:"2 Review",release:"3 Release",sent:"Sent"};
+  $("#crumbs").textContent = names[view];
+}
+
+function jersey(c, hi){
+  const n = c.read;
+  return `<svg viewBox="0 0 480 200" width="100%" role="img" aria-label="Video frame at ${c.time}, jersey reads ${n}, low confidence">
+    <rect width="480" height="200" fill="#1f4d3a"/>
+    <rect x="0" y="150" width="480" height="50" fill="#2a6b50"/>
+    <g opacity=".25" stroke="#fff"><line x1="240" y1="0" x2="240" y2="200"/><circle cx="240" cy="100" r="40" fill="none"/></g>
+    <path d="M190 40 l30 -14 q20 14 40 0 l30 14 l22 34 l-26 14 v70 h-92 v-70 l-26 -14z" fill="#e8eef5"/>
+    <text x="240" y="130" text-anchor="middle" font-size="58" font-weight="700" fill="#14181f" style="filter:blur(1.2px)">${n}</text>
+    <rect x="10" y="10" width="170" height="26" rx="6" fill="rgba(0,0,0,.55)"/>
+    <text x="20" y="28" font-size="13" fill="#fff" font-family="system-ui">${c.label} · ${c.time} · blurry number</text>
+  </svg>`;
+}
+
+function renderQueue(){
+  const p = pending().length;
+  $("#app").innerHTML = `
+    <div class="card">
+      <h2 style="margin:0 0 4px;font-size:18px">Saturday's game is processed</h2>
+      <p class="muted" style="margin:0 0 12px">Recaps go out Sunday 8:00 AM. We only ask you about clips where the jersey number was hard to read.</p>
+      <div class="stats">
+        <div class="stat"><b>47</b><span>highlights found</span></div>
+        <div class="stat"><b>41</b><span>matched automatically</span></div>
+        <div class="stat flag"><b>${p}</b><span>need your check</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between"><b>Your check: ${done()} of ${clips.length} done</b><span class="muted">~2 min</span></div>
+      <div class="progress"><i style="width:${done()/clips.length*100}%"></i></div>
+      ${clips.map((c,i)=>`
+        <div class="row">
+          <div><b>${c.label}</b> at ${c.time}<div class="muted">Could be #${c.cands[0].num} or #${c.cands[1].num}</div></div>
+          ${c.status==="pending"?`<span class="tag">Needs check</span>`:
+            c.status==="excluded"?`<span class="tag bad">Left out</span>`:
+            `<span class="tag ok">${byNum(c.assigned).name}</span>`}
+        </div>`).join("")}
+      <div class="actions" style="margin-top:14px">
+        ${p>0?`<button class="primary" id="start">Start check (${p} left)</button>`:
+              `<button class="primary" id="toRelease">Continue to release</button>`}
+      </div>
+    </div>`;
+  const s=$("#start"); if(s) s.onclick=()=>{cur=clips.findIndex(c=>c.status==="pending");view="review";render()};
+  const r=$("#toRelease"); if(r) r.onclick=()=>{view="release";render()};
+}
+
+function decide(status, num){
+  const c = clips[cur];
+  c.status = status; c.assigned = num||null;
+  const next = clips.findIndex((x,i)=>x.status==="pending");
+  if(next===-1){ view="release"; } else { cur=next; }
+  render();
+}
+
+function renderReview(){
+  const c = clips[cur];
+  const [a,b] = c.cands;
+  const others = roster.filter(r=>r.num!==a.num && r.num!==b.num);
+  $("#app").innerHTML = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between">
+        <b>Clip ${done()+1} of ${clips.length}</b><button id="back">Back to list</button>
+      </div>
+      <div class="progress"><i style="width:${done()/clips.length*100}%"></i></div>
+      <div class="clip">${jersey(c)}</div>
+      <p style="margin:0"><b>Who is this?</b> <span class="muted">The number is blurry, so we can't be sure. Look at the clip and pick the player.</span></p>
+      <div class="cands">
+        ${[a,b].map((x,i)=>`
+          <button class="cand ${i===0?'top':''}" data-num="${x.num}">
+            <div class="n">#${x.num} ${byNum(x.num).name}</div>
+            <div class="muted">${i===0?'Best guess':'Also possible'} · ${x.conf}% sure</div>
+            <div class="bar"><i style="width:${x.conf}%"></i></div>
+          </button>`).join("")}
+      </div>
+      <div class="actions">
+        <label class="muted" for="other">Someone else:</label>
+        <select id="other"><option value="">Choose a player</option>
+          ${others.map(r=>`<option value="${r.num}">#${r.num} ${r.name}</option>`).join("")}
+        </select>
+        <button id="skip">Can't tell, leave this clip out</button>
+      </div>
+      <p class="muted" style="margin-bottom:0">Clips you leave out are removed from reels so no child gets the wrong highlight.</p>
+    </div>`;
+  document.querySelectorAll(".cand").forEach(b=>b.onclick=()=>decide("confirmed",+b.dataset.num));
+  $("#other").onchange=e=>{ if(e.target.value) decide("reassigned",+e.target.value) };
+  $("#skip").onclick=()=>decide("excluded");
+  $("#back").onclick=()=>{view="queue";render()};
+}
+
+function renderRelease(){
+  const conf = clips.filter(c=>c.status==="confirmed"||c.status==="reassigned").length;
+  const ex = clips.filter(c=>c.status==="excluded").length;
+  const re = clips.filter(c=>c.status==="reassigned").length;
+  $("#app").innerHTML = `
+    <div class="card">
+      <h2 style="margin:0 0 8px;font-size:18px">Ready to send recaps</h2>
+      <div class="stats">
+        <div class="stat"><b>${41+conf}</b><span>clips in reels</span></div>
+        <div class="stat"><b>${re}</b><span>changed by you</span></div>
+        <div class="stat"><b>${ex}</b><span>left out</span></div>
+      </div>
+      <p class="muted">Every family gets their recap Sunday 8:00 AM. Parents can tap "Not my kid" on any clip and you'll see it here.</p>
+      ${pending().length?`<div class="note" style="background:var(--warn-bg);color:var(--warn)">${pending().length} clips still need a check. Unchecked clips are held back, and the rest of each reel still goes out.</div>`:""}
+      <div class="actions" style="margin-top:14px">
+        <button id="back">Back</button>
+        <button class="primary" id="send">Send weekly recaps</button>
+      </div>
+    </div>`;
+  $("#back").onclick=()=>{view="queue";render()};
+  $("#send").onclick=()=>{view="sent";render()};
+}
+
+function renderSent(){
+  $("#app").innerHTML = `
+    <div class="card">
+      <div class="note">Recaps scheduled for Sunday 8:00 AM to 24 families.</div>
+      <p class="muted">Next game: we'll flag unclear jersey numbers again within an hour of upload.</p>
+      <button id="reset">Restart demo</button>
+    </div>`;
+  $("#reset").onclick=()=>{clips.forEach(c=>{c.status="pending";c.assigned=null});view="queue";render()};
+}
+
+function render(){
+  crumbs();
+  ({queue:renderQueue,review:renderReview,release:renderRelease,sent:renderSent})[view]();
+  window.scrollTo(0,0);
+}
+render();
+</script>
+</body>
+</html>
